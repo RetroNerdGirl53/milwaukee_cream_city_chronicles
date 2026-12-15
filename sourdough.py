@@ -6,8 +6,7 @@ Based on the legendary sourdough starter from the game's lore.
 """
 
 import random
-import time
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Any
 
 # Mutation Forms
 FORM_PUDDLE = "The Puddle"
@@ -46,7 +45,7 @@ FORM_EFFECTS = {
     FORM_COMPASS: {
         "unlocks_fast_travel": True,
         "fast_travel_destination": "The Bread Dimension",
-        "description": "Unlocks fast travel to The Bread Dimension"
+        "description": "Points toward a mysterious Bread Dimension"
     },
     FORM_VOID: {
         "spectral_sight": True,  # See hidden things
@@ -75,14 +74,19 @@ class SentientSourdough:
     A living sourdough starter that evolves and causes chaos.
     """
     
-    def __init__(self, generation: int = 0, name: str = "The Starter"):
+    _SAVE_FIELDS = (
+        "generation", "name", "form", "age_turns", "mutation_timer",
+        "reproduction_ready", "children_produced", "merged_into_elder", "hunger",
+    )
+
+    def __init__(self, generation: int = 0, name: str = "The Starter", *, mutation_timer=None):
         self.name = name
         self.generation = generation  # 0 = Original, 1 = Child, 2 = Grandchild
         self.form = FORM_PUDDLE  # Starts as puddle
         self.stickiness = float('inf')  # Cannot be dropped (lore-wise)
         self.is_cursed = True
         self.age_turns = 0
-        self.mutation_timer = random.randint(10, 15)  # Mutates every 10-15 turns
+        self.mutation_timer = random.randint(10, 15) if mutation_timer is None else mutation_timer
         self.reproduction_ready = False
         self.children_produced = 0
         self.merged_into_elder = False
@@ -92,6 +96,16 @@ class SentientSourdough:
         
     def __repr__(self):
         return f"<SentientSourdough: {self.name} (Gen {self.generation}, {self.form})>"
+
+    def to_save(self):
+        return {field: getattr(self, field) for field in self._SAVE_FIELDS}
+
+    @classmethod
+    def from_save(cls, data):
+        starter = cls(data["generation"], data["name"], mutation_timer=data["mutation_timer"])
+        for field in cls._SAVE_FIELDS:
+            setattr(starter, field, data[field])
+        return starter
     
     def advance_turn(self) -> Optional[str]:
         """
@@ -110,7 +124,7 @@ class SentientSourdough:
             self.mutation_timer = random.randint(10, 15)  # Reset timer
         
         # Check reproduction (Gen 0 and 1 can reproduce)
-        if self.generation < 2 and self.age_turns > 20 and not self.reproduction_ready:
+        if self.generation < 2 and self.age_turns >= 20 and self.children_produced < 2 and not self.reproduction_ready:
             self.reproduction_ready = True
             events.append(f"{self.name} is bubbling vigorously... it's ready to reproduce!")
         
@@ -269,6 +283,26 @@ class SourdoughManager:
         self.sourdoughs: List[SentientSourdough] = []
         self.elder_loaf: Optional[ElderLoaf] = None
         self.has_delivered_elder_loaf = False
+
+    def to_save(self):
+        return {
+            "starters": [starter.to_save() for starter in self.sourdoughs],
+            "elder_components": (
+                [starter.to_save() for starter in self.elder_loaf.components]
+                if self.elder_loaf else None
+            ),
+            "has_delivered_elder_loaf": self.has_delivered_elder_loaf,
+        }
+
+    @classmethod
+    def from_save(cls, data):
+        manager = cls()
+        manager.sourdoughs = [SentientSourdough.from_save(starter) for starter in data.get("starters", [])]
+        components = data.get("elder_components")
+        if components is not None:
+            manager.elder_loaf = ElderLoaf([SentientSourdough.from_save(starter) for starter in components])
+        manager.has_delivered_elder_loaf = data.get("has_delivered_elder_loaf", False)
+        return manager
         
     def add_sourdough(self, sourdough: SentientSourdough):
         """Add a new sourdough to manage."""
@@ -304,10 +338,10 @@ class SourdoughManager:
         self.sourdoughs.extend(new_sourdoughs)
         
         # Check for Elder Loaf formation
-        if len(self.sourdoughs) >= 5 or (len(self.sourdoughs) > 0 and self.sourdoughs[0].age_turns >= 20):
+        if len(self.sourdoughs) >= 5:
             self._form_elder_loaf()
             events.append("*** THE ELDER LOAF FORMS ***\nYour sourdoughs merge into a single massive burden!")
-            events.append("You can no longer run or fast travel until you deliver it to Liam in Bay View.")
+            events.append("Bring it to Liam in Bay View to reset the cycle.")
         
         return events
     
@@ -399,15 +433,11 @@ Your confusion about your life choices +100
         return "\n---\n".join(lines)
 
 
-# Global manager instance
-sourdough_manager = SourdoughManager()
-
-
-def acquire_starter(player_name: str) -> SentientSourdough:
+def acquire_starter(player_name: str, manager: SourdoughManager) -> SentientSourdough:
     """
     Grants the player their first sourdough starter.
     Usually given by Liam or found at the Milwaukee Public Market.
     """
     starter = SentientSourdough(generation=0, name="The Starter")
-    sourdough_manager.add_sourdough(starter)
+    manager.add_sourdough(starter)
     return starter

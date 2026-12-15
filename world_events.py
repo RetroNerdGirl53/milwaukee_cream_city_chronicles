@@ -8,7 +8,10 @@ import random
 import datetime
 from typing import Dict, Any, Optional, List, Tuple
 
-from engine import Item
+if __package__:
+    from .engine import Item
+else:
+    from engine import Item
 
 # --- SEASONS (affects walking / explore) ---
 def get_season() -> str:
@@ -414,10 +417,10 @@ def process_weighted_encounter(encounter_key: str, player, game_state) -> str:
 # --- 414 REPUTATION PERKS ---
 REPUTATION_PERKS = {
     5: "Bus drivers nod at you. Small win.",
-    10: "El Trucko gives you the 'local' price (10% off next food truck visit).",
+    10: "El Trucko gives you the 'local' price (10% off).",
     15: "Crisis spawn rate drops slightly. The city respects you.",
     25: "Milverine intervention chance +3%. Legends recognize legends.",
-    40: "You can skip one client cooldown per game (not implemented yet — vibes only).",
+    40: "Earn the title Honorary Milverine.",
 }
 
 

@@ -13,8 +13,16 @@ Boss Battle Mechanics:
 """
 
 import random
-import time
 from typing import Optional
+
+if __package__:
+    from .engine import Item
+    from .graphics import pause, safe_input
+    from .save_system import token_registry
+else:
+    from engine import Item
+    from graphics import pause, safe_input
+    from save_system import token_registry
 
 # Boss Phases
 PHASE_DRIFTING = "drifting"
@@ -224,7 +232,7 @@ def start_tumbleweave_battle(player) -> dict:
 ╚══════════════════════════════════════════════════════════════════╝
 """)
     
-    time.sleep(2)
+    pause(2)
     
     # Check for special items
     has_scissors = any("scissors" in (item.name if hasattr(item, 'name') else str(item)).lower() 
@@ -250,9 +258,10 @@ def start_tumbleweave_battle(player) -> dict:
         print("  6. Capture in Bag" + (" (You don't have a bag!)" if not has_bag else ""))
         
         # Get player choice
-        choice = input("\n> ").strip()
+        choice = safe_input("\n> ").strip()
         
         move_type = None
+        dodged = False
         base_damage = random.randint(15, 25)
         
         if choice == "1":
@@ -266,10 +275,10 @@ def start_tumbleweave_battle(player) -> dict:
         elif choice == "3":
             move_type = MOVE_WIND
         elif choice == "4":
-            move_type = MOVE_OPE_DODGE
             print("Ope! Just gonna sneak past this sentient hair!")
             # Dodge mechanic
             if random.random() < 0.75:
+                dodged = True
                 print("You successfully dodge! The weave tumbles past harmlessly!")
                 # Player gets a free attack
                 print("Counter-attack opportunity!")
@@ -277,7 +286,6 @@ def start_tumbleweave_battle(player) -> dict:
                 print("You kick it while it's down! 10 damage!")
             else:
                 print("You bumped into the weave! It's angry!")
-            continue
         elif choice == "5":
             move_type = MOVE_COMPLIMENT
             print("'Nice... uh... volume?' you stammer.")
@@ -302,10 +310,10 @@ def start_tumbleweave_battle(player) -> dict:
         phase_text = boss.check_phase_transition()
         if phase_text:
             print(phase_text)
-            time.sleep(1)
+            pause(1)
         
         # Boss counter-attack if still alive
-        if boss.is_alive():
+        if boss.is_alive() and not dodged:
             attack_text = boss.attack(player)
             print(attack_text)
         
@@ -324,7 +332,7 @@ def start_tumbleweave_battle(player) -> dict:
 """)
             return {"victory": False, "reward": None}
         
-        time.sleep(1)
+        pause(1)
     
     # Victory!
     if boss.hp <= 0:
@@ -343,7 +351,6 @@ def start_tumbleweave_battle(player) -> dict:
 """)
         
         # Create reward
-        from engine import Item
         trophy = Item(
             name="Tumbleweave Trophy",
             description="A strand from the legendary sentient weave. It still twitches occasionally.",
@@ -356,15 +363,11 @@ def start_tumbleweave_battle(player) -> dict:
         player.exp += 200
         
         # Mint crypto token
-        try:
-            from save_system import token_registry
-            token = token_registry.mint_token("Tumbleweave Slayer", player.name)
-            if token:
-                print(f"\n🏆 CRYPTO TROPHY MINTED!")
-                print(f"Token ID: {token['token_id']}")
-                print(f"You are now a certified Tumbleweave Slayer!")
-        except:
-            pass
+        token = token_registry.mint_token("Tumbleweave Slayer", player.name)
+        if token:
+            print(f"\n🏆 CRYPTO TROPHY MINTED!")
+            print(f"Token ID: {token['token_id']}")
+            print(f"You are now a certified Tumbleweave Slayer!")
         
         return {"victory": True, "reward": trophy}
     

@@ -1,5 +1,9 @@
 from typing import List, Dict, Any, Optional
-import random
+
+if __package__:
+    from .sourdough import SourdoughManager
+else:
+    from sourdough import SourdoughManager
 
 class Item:
     """
@@ -78,6 +82,7 @@ class GameState:
 
         # TODO 1.3: Client Persistence
         self.client_roster = ClientRoster()
+        self.sourdough_manager = SourdoughManager()
 
     def advance_turn(self):
         """Advances the game turn and updates world state."""

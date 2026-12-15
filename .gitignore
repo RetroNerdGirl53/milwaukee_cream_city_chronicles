@@ -22447,3 +22447,19 @@ buildozer.spec
 .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/bootstrap_builds/sdl2/build.py
 .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/bootstrap_builds/sdl2/blacklist.txt
 .buildozer/android/platform/build-arm64-v8a_armeabi-v7a/build/bootstrap_builds/sdl2/ant.properties
+test_engine.py.bak test_integration.py.bak test_persistence.py.bak
+bin
+test_engine.py
+test_integration.py
+test_persistence.py
+test_engine.py.bak
+test_integration.py.bak
+test_persistence.py.bak
+__pycache__
+buildozer.spec
+.buildozer
+
+# Local Python release artifacts
+/build/
+/dist/
+/*.egg-info/

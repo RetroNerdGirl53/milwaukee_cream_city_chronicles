@@ -1,0 +1,2 @@
+# No third-party runtime dependencies. The game uses only Python's standard
+# library and its own modules. Requires Python 3.10 or newer.

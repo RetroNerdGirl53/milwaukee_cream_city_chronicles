@@ -1,5 +1,9 @@
 import random
-import time
+
+if __package__:
+    from .graphics import pause
+else:
+    from graphics import pause
 
 def check_milverine_intervention(player, reputation_414: int = 0):
     """
@@ -46,12 +50,12 @@ def summon_kennedy(player):
     required_items = ["Ancient Coffee", "Forbidden Form 1040-X"]
 
     # Check if player has items
-    has_items = all(item in player.inventory for item in required_items)
+    has_items = all(player.has_item(item) for item in required_items)
 
     if has_items:
         print("\n...You arrange the Ancient Coffee and the Forbidden Forms...")
         print("You chant the three sacred words: 'PER. MY. EMAIL.'")
-        time.sleep(2)
+        pause(2)
 
         print("\n" + "~"*50)
         print("THE REALITY TEARS OPEN.")
@@ -62,12 +66,11 @@ def summon_kennedy(player):
 
         # Remove items
         for item in required_items:
-            if item in player.inventory:
-                player.inventory.remove(item)
+            player.remove_item(item)
 
         # Add reward
         print("\nKennedy stamps your forehead. You acquired: [Administrative Override].")
-        player.inventory.append("Administrative Override")
+        player.add_item("Administrative Override")
         print("She vanishes into a cloud of toner.")
         return True
     else:

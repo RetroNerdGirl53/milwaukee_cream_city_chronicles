@@ -3,8 +3,12 @@ food_quests.py - Multi-step food arcs tied to real Milwaukee restaurant lore.
 """
 
 from typing import Dict, Tuple, Optional
-import world_events
-from food_lore import random_chatter
+if __package__:
+    from . import world_events
+    from .graphics import safe_input
+else:
+    import world_events
+    from graphics import safe_input
 
 # Merged into world_events.SIDE_QUESTS on import
 FOOD_QUESTS: Dict[str, Dict] = {
@@ -142,6 +146,7 @@ def handle_food_quest_at_landmark(player, game_state, landmark: str, item_ordere
     if q.get("landmark") != landmark and aq not in (
         "mild_sauce_run",
         "custard_truce",
+        "gold_rush_pilgrimage",
     ):
         return None
     progress = game_state.quest_progress.get(aq, [])
@@ -152,7 +157,7 @@ def handle_food_quest_at_landmark(player, game_state, landmark: str, item_ordere
             advance_food_quest_step(game_state, aq, "order_malt")
             lines.append("You sip a homemade malt. Hillary's cutout nods approvingly.")
         elif "order_malt" in progress and "selfie_with_cutout" not in progress:
-            if input("Take a selfie with the political cutouts? (y/n) > ").lower() == "y":
+            if safe_input("Take a selfie with the political cutouts? (y/n) > ").lower() == "y":
                 advance_food_quest_step(game_state, aq, "selfie_with_cutout")
                 lines.append("Posted. Tyler texts: 'why is Michelle Obama in your break room'")
 
@@ -278,7 +283,7 @@ def handle_food_quest_client_delivery(player, game_state, client_name: str) -> O
     step, prereq = final_steps[aq]
     if prereq not in progress or step in progress:
         return None
-    if input(f"Complete delivery for '{q['title']}'? (y/n) > ").lower() != "y":
+    if safe_input(f"Complete delivery for '{q['title']}'? (y/n) > ").lower() != "y":
         return None
     done, msg = advance_food_quest_step(game_state, aq, step)
     out = [msg]

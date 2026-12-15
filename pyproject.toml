@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "milwaukee-cream-city-chronicles"
+dynamic = ["version"]
+description = "An offline terminal RPG about surviving a Milwaukee social work caseload."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LicenseRef-YOLO-Public-License"
+license-files = ["LICENSE"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Topic :: Games/Entertainment :: Role-Playing",
+]
+
+[project.scripts]
+cream-city = "milwaukee_cream_city_chronicles.caseworker:main"
+
+[tool.setuptools]
+packages = ["milwaukee_cream_city_chronicles"]
+package-dir = {milwaukee_cream_city_chronicles = "."}
+
+[tool.setuptools.dynamic]
+version = {attr = "milwaukee_cream_city_chronicles.version.__version__"}
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Keep release checks focused on correctness. Preserve existing narrative formatting.
+select = ["F", "E9", "E722", "B006", "RUF013"]
+ignore = ["F541"]

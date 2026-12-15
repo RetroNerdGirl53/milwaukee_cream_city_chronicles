@@ -6,15 +6,25 @@ Includes crypto token generation for special collectible items.
 """
 
 import json
-import os
 import hashlib
+import math
+import os
+import tempfile
 import time
 from typing import Dict, Any, Optional
 from pathlib import Path
 
+if __package__:
+    from .engine import Player, GameState, Client, Item
+    from .sourdough import SourdoughManager
+else:
+    from engine import Player, GameState, Client, Item
+    from sourdough import SourdoughManager
+
 SAVE_DIR = Path.home() / ".cream_city_chronicles"
 SAVE_FILE = SAVE_DIR / "savegame.json"
 TOKEN_FILE = SAVE_DIR / "collected_tokens.json"
+SAVE_VERSION = "1.1"
 
 
 def ensure_save_dir():
@@ -22,23 +32,56 @@ def ensure_save_dir():
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def generate_crypto_token(item_name: str, player_name: str, timestamp: float = None) -> str:
+def _write_json(path, data):
+    """Replace a complete save atomically; keep the old file if writing fails."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False,
+        ) as stream:
+            temporary_path = Path(stream.name)
+            json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _slot_path(slot):
+    if (
+        not slot
+        or slot in (".", "..")
+        or any(char in '/\\<>:"|?*' or not char.isprintable() for char in slot)
+        or len(slot.encode("utf-8")) > 245
+    ):
+        raise ValueError("Invalid save slot name. Use a short name without path separators or special characters.")
+    return SAVE_DIR / f"save_{slot}.json"
+
+
+def _saved_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def generate_crypto_token(item_name: str, player_name: str, timestamp: Optional[float] = None) -> Dict[str, Any]:
     """
     Generates a unique cryptographic token for special collectible items.
-    This creates a "proof of ownership" hash that can be verified offline.
+    This creates an identifier that can be checked offline.
     
     The token is a SHA-256 hash of:
     - Item name
     - Player name  
     - Timestamp
-    - A secret pepper (game-specific)
+    - A game-specific constant
     
-    This allows players to "prove" they earned rare items without a central server.
+    This allows checking the consistency of local trophies without a server.
     """
     if timestamp is None:
         timestamp = time.time()
     
-    # Secret pepper - game-specific constant (not secure for real crypto, but fine for game)
+    # Keep the original constant so trophies from older versions still verify.
     PEPPER = "CreamCity414_BlessedByTheMilverine_2025"
     
     # Create unique string
@@ -60,15 +103,20 @@ def generate_crypto_token(item_name: str, player_name: str, timestamp: float = N
 
 def verify_token(token_data: Dict[str, Any]) -> bool:
     """
-    Verifies a token's authenticity offline.
-    Returns True if the token is valid and untampered.
+    Checks whether the stored trophy's hash and display ID match its fields.
     """
     PEPPER = "CreamCity414_BlessedByTheMilverine_2025"
     
-    expected_data = f"{token_data['item']}:{token_data['player']}:{token_data['timestamp']}:{PEPPER}"
+    try:
+        expected_data = f"{token_data['item']}:{token_data['player']}:{token_data['timestamp']}:{PEPPER}"
+    except (KeyError, TypeError):
+        return False
     expected_hash = hashlib.sha256(expected_data.encode()).hexdigest()
     
-    return expected_hash == token_data.get("full_hash", "")
+    return (
+        expected_hash == token_data.get("full_hash")
+        and expected_hash[:16].upper() == token_data.get("token_id")
+    )
 
 
 class TokenRegistry:
@@ -142,32 +190,36 @@ class TokenRegistry:
     }
     
     def __init__(self):
-        ensure_save_dir()
         self.tokens: Dict[str, list] = {}
-        self._load()
+        self._loaded = False
     
     def _load(self):
         """Load collected tokens from file."""
-        if TOKEN_FILE.exists():
-            try:
-                with open(TOKEN_FILE, 'r') as f:
-                    self.tokens = json.load(f)
-            except:
-                self.tokens = {}
-        else:
-            self.tokens = {}
-    
-    def _save(self):
-        """Save collected tokens to file."""
-        with open(TOKEN_FILE, 'w') as f:
-            json.dump(self.tokens, f, indent=2)
+        if self._loaded:
+            return True
+        try:
+            with TOKEN_FILE.open(encoding="utf-8") as stream:
+                data = json.load(stream)
+            if not isinstance(data, dict) or any(
+                not isinstance(tokens, list) or not all(isinstance(t, dict) for t in tokens)
+                for tokens in data.values()
+            ):
+                raise ValueError("Invalid trophy collection format.")
+        except FileNotFoundError:
+            data = {}
+        except (OSError, ValueError, RecursionError) as error:
+            print(f"Could not read trophy collection (left unchanged): {error}")
+            return False
+        self.tokens = data
+        self._loaded = True
+        return True
     
     def mint_token(self, item_name: str, player_name: str) -> Optional[Dict[str, Any]]:
         """
         Mints a new token for a collectible item.
         Returns the token data if successful, None if item isn't tokenized.
         """
-        if item_name not in self.TOKEN_ITEMS:
+        if item_name not in self.TOKEN_ITEMS or not self._load():
             return None
         
         # Check supply limits
@@ -189,15 +241,20 @@ class TokenRegistry:
             token["supply_info"] = f"#{token['supply_number']}"
         
         # Store token
-        if item_name not in self.tokens:
-            self.tokens[item_name] = []
-        self.tokens[item_name].append(token)
-        self._save()
+        updated = {**self.tokens, item_name: [*self.tokens.get(item_name, []), token]}
+        try:
+            _write_json(TOKEN_FILE, updated)
+        except (OSError, ValueError) as error:
+            print(f"Could not save trophy collection: {error}")
+            return None
+        self.tokens = updated
         
         return token
     
     def get_player_tokens(self, player_name: str) -> list:
         """Get all tokens owned by a specific player."""
+        if not self._load():
+            return []
         player_tokens = []
         for item_name, token_list in self.tokens.items():
             for token in token_list:
@@ -224,19 +281,19 @@ class TokenRegistry:
                 "Legendary": "\033[33m", # Yellow
                 "Mythic": "\033[36m"     # Cyan
             }
-            color = rarity_colors.get(token["rarity"], "\033[37m")
+            rarity = str(token.get("rarity", "Unknown"))
+            color = rarity_colors.get(rarity, "\033[37m")
             reset = "\033[0m"
             
-            print(f"\n{color}[{token['rarity'].upper()}]{reset}")
-            print(f"  Item: {token['item']}")
-            print(f"  Token ID: {token['token_id']}")
-            print(f"  Supply: {token['supply_info']}")
-            print(f"  {token['description']}")
+            print(f"\n{color}[{rarity.upper()}]{reset}")
+            print(f"  Item: {token.get('item', 'Unknown')}")
+            print(f"  Token ID: {token.get('token_id', 'Unknown')}")
+            print(f"  Supply: {token.get('supply_info', 'Unknown')}")
+            print(f"  {token.get('description', '')}")
             print(f"  Verified: {'✓' if verify_token(token) else '✗ CORRUPTED'}")
         
         print("\n" + "=" * 50)
-        print("   These tokens are cryptographically verifiable")
-        print("   offline using SHA-256 hashing.")
+        print("   Local game trophies, checked with SHA-256.")
         print("=" * 50)
 
 
@@ -274,7 +331,7 @@ def serialize_game_state(player, game_state) -> Dict[str, Any]:
         }
     
     return {
-        "version": "1.0",
+        "version": SAVE_VERSION,
         "timestamp": time.time(),
         "player": {
             "name": player.name,
@@ -298,6 +355,7 @@ def serialize_game_state(player, game_state) -> Dict[str, Any]:
             "quest_progress": getattr(game_state, "quest_progress", {}),
             "active_quest": getattr(game_state, "active_quest", None),
             "flags": getattr(game_state, "flags", {}),
+            "sourdough": game_state.sourdough_manager.to_save(),
             "clients": clients_data
         },
         "player_extra": {
@@ -312,10 +370,16 @@ def deserialize_game_state(data: Dict[str, Any]):
     Converts saved data back to Player and GameState objects.
     Returns (player, game_state) tuple.
     """
-    from engine import Player, GameState, Client, Item
+    if not isinstance(data, dict) or data.get("version", "1.0") not in ("1.0", SAVE_VERSION):
+        raise ValueError("Unsupported save format.")
     
     # Reconstruct player
     p_data = data["player"]
+    stats = ("hp", "max_hp", "stress", "max_stress", "money", "billable_hours", "exp")
+    if not all(_saved_number(p_data[stat]) for stat in stats):
+        raise ValueError("Invalid player stats.")
+    if not all(isinstance(p_data[field], str) for field in ("name", "current_location")):
+        raise ValueError("Invalid player name or location.")
     player = Player(p_data["name"])
     player.hp = p_data["hp"]
     player.max_hp = p_data["max_hp"]
@@ -326,16 +390,27 @@ def deserialize_game_state(data: Dict[str, Any]):
     player.exp = p_data["exp"]
     player.current_location = p_data["current_location"]
     player.client_relationships = p_data.get("client_relationships", {})
+    if not all(
+        _saved_number(relationship.get("trust", 0)) and _saved_number(relationship["cooldown"])
+        for relationship in player.client_relationships.values()
+    ):
+        raise ValueError("Invalid client relationships.")
     player.blessed_by_milverine = p_data.get("blessed_by_milverine", False)
     extra = data.get("player_extra", {})
     player.held_item = extra.get("held_item")
     player.tallboy_state = extra.get("tallboy_state")
+    if player.tallboy_state is not None and not isinstance(player.tallboy_state, dict):
+        raise ValueError("Invalid held item state.")
     
     # Reconstruct inventory
     player.inventory = []
     for item_data in p_data.get("inventory", []):
         if item_data.get("type") == "object":
             # Reconstruct Item object
+            if not all(_saved_number(item_data[field]) for field in ("value", "hp_restore", "stress_relief")):
+                raise ValueError("Invalid inventory item stats.")
+            if not all(isinstance(item_data[field], str) for field in ("name", "description")):
+                raise ValueError("Invalid inventory item name or description.")
             item = Item(
                 name=item_data["name"],
                 description=item_data["description"],
@@ -346,18 +421,35 @@ def deserialize_game_state(data: Dict[str, Any]):
             player.inventory.append(item)
         else:
             # Legacy string item
+            if not isinstance(item_data["value"], str):
+                raise ValueError("Invalid legacy inventory item.")
             player.inventory.append(item_data["value"])
     
     # Reconstruct game state
     gs_data = data["game_state"]
     game_state = GameState()
     game_state.turn_count = gs_data["turn_count"]
-    game_state.global_economy_modifier = gs_data["global_economy_modifier"]
+    game_state.global_economy_modifier.update(gs_data["global_economy_modifier"])
     game_state.neighborhood_states = gs_data.get("neighborhood_states", {})
     game_state.reputation_414 = gs_data.get("reputation_414", 0)
     game_state.quest_progress = gs_data.get("quest_progress", {})
     game_state.active_quest = gs_data.get("active_quest")
     game_state.flags = gs_data.get("flags", {})
+    if not all(_saved_number(value) for value in (
+        game_state.turn_count, game_state.reputation_414, *game_state.global_economy_modifier.values(),
+    )):
+        raise ValueError("Invalid city stats.")
+    if not all(isinstance(record, dict) for record in (
+        game_state.neighborhood_states, game_state.quest_progress, game_state.flags,
+    )):
+        raise ValueError("Invalid city state.")
+    if not all(isinstance(event, dict) for event in game_state.neighborhood_states.values()):
+        raise ValueError("Invalid neighborhood events.")
+    if not all(isinstance(steps, list) for steps in game_state.quest_progress.values()):
+        raise ValueError("Invalid quest progress.")
+    if game_state.active_quest is not None and not isinstance(game_state.active_quest, str):
+        raise ValueError("Invalid active quest.")
+    game_state.sourdough_manager = SourdoughManager.from_save(gs_data.get("sourdough", {}))
     
     # Reconstruct clients
     for name, c_data in gs_data.get("clients", {}).items():
@@ -377,17 +469,12 @@ def save_game(player, game_state, slot: str = "default") -> bool:
     Returns True if successful.
     """
     try:
-        ensure_save_dir()
-        
+        save_path = _slot_path(slot)
         save_data = serialize_game_state(player, game_state)
         save_data["slot"] = slot
-        
-        save_path = SAVE_DIR / f"save_{slot}.json"
-        with open(save_path, 'w') as f:
-            json.dump(save_data, f, indent=2)
-        
+        _write_json(save_path, save_data)
         return True
-    except Exception as e:
+    except (OSError, TypeError, ValueError) as e:
         print(f"Save failed: {e}")
         return False
 
@@ -397,38 +484,32 @@ def load_game(slot: str = "default"):
     Loads a game from a save slot.
     Returns (player, game_state) tuple or (None, None) if no save exists.
     """
-    save_path = SAVE_DIR / f"save_{slot}.json"
-    
-    if not save_path.exists():
-        return None, None
-    
     try:
-        with open(save_path, 'r') as f:
+        with _slot_path(slot).open(encoding="utf-8") as f:
             data = json.load(f)
-        
         return deserialize_game_state(data)
-    except Exception as e:
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as e:
         print(f"Load failed: {e}")
         return None, None
 
 
 def list_save_slots() -> list:
     """Returns list of available save slots."""
-    ensure_save_dir()
-    slots = []
-    for f in SAVE_DIR.glob("save_*.json"):
-        slot_name = f.stem.replace("save_", "")
-        slots.append(slot_name)
-    return slots
+    return sorted(f.stem.removeprefix("save_") for f in SAVE_DIR.glob("save_*.json") if f.is_file())
 
 
 def delete_save(slot: str = "default") -> bool:
     """Deletes a save slot. Returns True if successful."""
-    save_path = SAVE_DIR / f"save_{slot}.json"
-    if save_path.exists():
-        save_path.unlink()
+    try:
+        _slot_path(slot).unlink()
         return True
-    return False
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as error:
+        print(f"Delete failed: {error}")
+        return False
 
 
 # Global token registry instance

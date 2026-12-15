@@ -6,7 +6,12 @@ Menus: (price, hp_restore, stress_relief, description)
 """
 
 from typing import Dict, List, Tuple, Any
-from food_lore import build_enriched_flavor
+if __package__:
+    from .food_lore import build_enriched_flavor
+    from .world_data import MILWAUKEE_MAP
+else:
+    from food_lore import build_enriched_flavor
+    from world_data import MILWAUKEE_MAP
 
 MenuItem = Tuple[float, int, int, str]
 MenuDict = Dict[str, MenuItem]
@@ -392,5 +397,4 @@ FOOD_MENUS: MenuDict = build_food_menus()
 FOOD_FLAVOR: Dict[str, str] = build_food_flavor()
 
 # Register on import
-from world_data import MILWAUKEE_MAP
 register_food_landmarks(MILWAUKEE_MAP)

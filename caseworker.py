@@ -1,41 +1,63 @@
+import argparse
 import random
-import time
-import sys
-import os
-import pantheon
-import economy
-import combat
-from engine import Player, GameState, Client, Item
-from world_data import MILWAUKEE_MAP, TravelCost, GENTRIFIED_NEIGHBORHOODS
-from food_places import FOOD_MENUS, FOOD_FLAVOR
-import food_quests
-from food_lore import random_chatter
-from food_quests import (
-    FOOD_QUESTS,
-    handle_food_quest_at_landmark,
-    handle_food_quest_client_delivery,
-    print_quest_intro,
-)
-from text_assets import (
-    CLIENT_SCENARIOS, LANDMARK_FLAVOR, RANDOM_ENCOUNTERS, ASCII_ART,
-    CLIENT_DEEP_TALK, MILWAUKEE_LORE_SNIPPETS,
-)
+
+if __package__:
+    from . import combat, economy, graphics, pantheon, world_events
+    from .engine import Player, GameState, Client, Item
+    from .world_data import MILWAUKEE_MAP, TravelCost, GENTRIFIED_NEIGHBORHOODS
+    from .food_places import FOOD_MENUS, FOOD_FLAVOR
+    from .food_lore import random_chatter
+    from .food_quests import (
+        FOOD_QUESTS, handle_food_quest_at_landmark,
+        handle_food_quest_client_delivery, print_quest_intro,
+    )
+    from .text_assets import (
+        CLIENT_SCENARIOS, LANDMARK_FLAVOR, RANDOM_ENCOUNTERS, ASCII_ART,
+        CLIENT_DEEP_TALK, MILWAUKEE_LORE_SNIPPETS,
+    )
+    from .graphics import (
+        Colors, clear_screen, typewriter_print, print_centered, print_banner,
+        print_separator, safe_input, menu_index, pause,
+    )
+    from .save_system import save_game, load_game, list_save_slots, delete_save, token_registry, verify_token
+    from .sourdough import acquire_starter
+    from .tumbleweave import check_tumbleweave_encounter
+    from .version import __version__
+else:
+    # Keep the original `python caseworker.py` source launch working.
+    import combat
+    import economy
+    import graphics
+    import pantheon
+    import world_events
+    from engine import Player, GameState, Client, Item
+    from world_data import MILWAUKEE_MAP, TravelCost, GENTRIFIED_NEIGHBORHOODS
+    from food_places import FOOD_MENUS, FOOD_FLAVOR
+    from food_lore import random_chatter
+    from food_quests import (
+        FOOD_QUESTS, handle_food_quest_at_landmark,
+        handle_food_quest_client_delivery, print_quest_intro,
+    )
+    from text_assets import (
+        CLIENT_SCENARIOS, LANDMARK_FLAVOR, RANDOM_ENCOUNTERS, ASCII_ART,
+        CLIENT_DEEP_TALK, MILWAUKEE_LORE_SNIPPETS,
+    )
+    from graphics import (
+        Colors, clear_screen, typewriter_print, print_centered, print_banner,
+        print_separator, safe_input, menu_index, pause,
+    )
+    from save_system import save_game, load_game, list_save_slots, delete_save, token_registry, verify_token
+    from sourdough import acquire_starter
+    from tumbleweave import check_tumbleweave_encounter
+    from version import __version__
 
 LANDMARK_FLAVOR = {**LANDMARK_FLAVOR, **FOOD_FLAVOR}
-import world_events
-from graphics import Colors, clear_screen, typewriter_print, print_centered, print_banner, print_separator
-from save_system import (
-    save_game, load_game, list_save_slots, delete_save,
-    token_registry, verify_token
-)
-from sourdough import sourdough_manager, acquire_starter, FORM_PARTNER
-from tumbleweave import check_tumbleweave_encounter, start_tumbleweave_battle, TUMBLEWEAVE_TOKEN_CONFIG
 
 # --- THE SACRED TEXTS ---
 def play_intro():
     clear_screen()
     print(Colors.PINK + ASCII_ART['TITLE'] + Colors.RESET)
-    time.sleep(1)
+    pause(1)
 
     print_separator(color=Colors.PINK)
     typewriter_print("IN THE BEGINNING, THERE WAS THE MILVERINE.", color=Colors.CYAN)
@@ -49,7 +71,7 @@ def play_intro():
     print_banner("WELCOME TO MILWAUKEE", color=Colors.HOT_PINK)
     typewriter_print("Where the beer is cold, the cheese is loud, and the bureaucracy is hungry.", color=Colors.TEAL)
     print_separator(color=Colors.PINK)
-    time.sleep(2)
+    pause(2)
 
 # --- THE MENUS (SATIRE EDITION) ---
 # Global instance for the food truck so state persists (hype)
@@ -248,7 +270,7 @@ def mint_collectible(player, token_name: str, item_desc: str, hp=0, stress=0):
         print(f"Token ID: {token['token_id']} | {token['rarity']} | {token['supply_info']}")
         player.add_item(Item(token_name, item_desc, 0, hp, stress))
         return True
-    print(Colors.BRIGHT_BLACK + f"{token_name} supply exhausted — you still did the thing." + Colors.RESET)
+    print(Colors.BRIGHT_BLACK + f"No {token_name} trophy was recorded — you still did the thing." + Colors.RESET)
     return False
 
 
@@ -275,18 +297,18 @@ def handle_quest_actions(player, game_state, curr_loc_name):
         return
     progress = game_state.quest_progress.get(aq, [])
     if aq == "pothole_petition" and curr_loc_name == "Sherman Park" and "get_signatures" not in progress:
-        if input("Gather signatures at Sherman Park? (y/n) > ").lower() == "y":
+        if safe_input("Gather signatures at Sherman Park? (y/n) > ").lower() == "y":
             done, msg = world_events.advance_quest(game_state, aq, "get_signatures")
             print(msg)
     elif aq == "pothole_petition" and curr_loc_name == "Downtown" and "get_signatures" in progress and "deliver_city_hall" not in progress:
-        if input("Deliver petition to City Hall (Downtown)? (y/n) > ").lower() == "y":
+        if safe_input("Deliver petition to City Hall (Downtown)? (y/n) > ").lower() == "y":
             done, msg = world_events.advance_quest(game_state, aq, "deliver_city_hall")
             print(msg)
             if done:
                 player.add_billable_hours(q["reward_hours"])
                 game_state.reputation_414 += q["reward_rep"]
     elif aq == "pierogi_delivery" and curr_loc_name == "Polonia" and "pickup_basilica" not in progress:
-        if input("Pick up pierogis at the Basilica? (y/n) > ").lower() == "y":
+        if safe_input("Pick up pierogis at the Basilica? (y/n) > ").lower() == "y":
             done, msg = world_events.advance_quest(game_state, aq, "pickup_basilica")
             print(msg)
     elif aq == "pierogi_delivery" and curr_loc_name == "Polonia" and "pickup_basilica" in progress and "deliver_chloe" not in progress:
@@ -308,15 +330,18 @@ def handle_quest_actions(player, game_state, curr_loc_name):
                 player.add_billable_hours(q["reward_hours"])
                 game_state.reputation_414 += q["reward_rep"]
     elif aq == "boat_pilgrimage" and curr_loc_name == "East Side":
-        if "visit_boat" not in progress and not game_state.flags.get("boat_removed"):
-            if input("Visit Deep Thought on the beach? (y/n) > ").lower() == "y":
+        removed = game_state.flags.get("boat_removed")
+        if "visit_boat" not in progress:
+            prompt = "Visit the memorial on the beach?" if removed else "Visit Deep Thought on the beach?"
+            if safe_input(f"{prompt} (y/n) > ").lower() == "y":
                 world_events.advance_quest(game_state, aq, "visit_boat")
-                print("You touch the hull. It's barnacle and graffiti and love.")
+                print("You stop to read the memorial notes." if removed else "You touch the hull. It's barnacle and graffiti and love.")
         elif "visit_boat" in progress and "take_photo" not in progress:
-            if input("Post the pilgrimage photo? (y/n) > ").lower() == "y":
+            if safe_input("Post the pilgrimage photo? (y/n) > ").lower() == "y":
                 world_events.advance_quest(game_state, aq, "take_photo")
-                mint_collectible(player, "Deep Thought Pilgrimage", "Proof you visited the Milwaukee boat.")
-        elif game_state.flags.get("boat_removed") and "witness_removal" not in progress:
+                if not removed:
+                    mint_collectible(player, "Deep Thought Pilgrimage", "Proof you visited the Milwaukee boat.")
+        elif removed and "witness_removal" not in progress:
             done, msg = world_events.advance_quest(game_state, aq, "witness_removal")
             print(msg)
             if done:
@@ -329,7 +354,7 @@ def handle_quest_actions(player, game_state, curr_loc_name):
         clients = game_state.client_roster.get_clients_in_neighborhood("East Side")
         tyler = next((c for c in clients if c.name == "Tyler"), None)
         if "escort_tyler_out" not in progress and tyler and tyler.mood == "Crisis":
-            if "search_pool" in progress and input("Escort Tyler out of The Rave? (y/n) > ").lower() == "y":
+            if "search_pool" in progress and safe_input("Escort Tyler out of The Rave? (y/n) > ").lower() == "y":
                 done, msg = world_events.advance_quest(game_state, aq, "escort_tyler_out")
                 print(msg)
                 if done:
@@ -339,12 +364,12 @@ def handle_quest_actions(player, game_state, curr_loc_name):
                     tyler.set_mood("Chill")
                     player.update_client_relationship("Tyler", trust_change=2, set_cooldown=4)
         elif "enter_rave" not in progress:
-            if input("Enter The Rave to look for Tyler? (y/n) > ").lower() == "y":
+            if safe_input("Enter The Rave to look for Tyler? (y/n) > ").lower() == "y":
                 world_events.advance_quest(game_state, aq, "enter_rave")
                 print("You're in. Wisconsin Ave bass thumps. The basement awaits.")
     elif aq == "double_clock_lunch" and curr_loc_name == "The Center":
         if "explain_clocks" in progress and "report_center" not in progress:
-            if input("Report George Webb clock orientation to The Center? (y/n) > ").lower() == "y":
+            if safe_input("Report George Webb clock orientation to The Center? (y/n) > ").lower() == "y":
                 done, msg = world_events.advance_quest(game_state, aq, "report_center")
                 print(msg)
                 if done:
@@ -374,15 +399,13 @@ def handle_crisis(player, client, game_state=None):
     # Kennedy Check
     if player.has_item("Administrative Override"):
         print(Colors.style("\n[?] Invoke Kennedy's ADMINISTRATIVE OVERRIDE? (y/n)", color=Colors.MAGENTA))
-        if input("> ") == "y":
+        if safe_input("> ") == "y":
             print(Colors.MAGENTA + "\n*** KENNEDY'S WRATH ***" + Colors.RESET)
             typewriter_print("A giant spectral rubber stamp descends from the sky.", color=Colors.PINK)
             print(Colors.style("IT READS: 'NOT MY PROBLEM'.", styles=[Colors.BOLD, Colors.UNDERLINE]))
             print(f"The {enemy.name} is instantly filed away.")
             player.remove_item("Administrative Override")
-            player.exp += 50
-            client.set_mood("Chill")
-            return
+            enemy.hp = 0
 
     # Combat Loop
     while enemy.is_alive() and player.is_alive():
@@ -393,36 +416,24 @@ def handle_crisis(player, client, game_state=None):
         print(Colors.CYAN + "4. 'The Ope'" + Colors.WHITE + " (Dodge)")
         print(Colors.CYAN + "5. Contextual Move" + Colors.RESET)
         
-        try:
-            choice = input(Colors.YELLOW + "> " + Colors.RESET)
-            move = ""
-            if choice == "1": move = combat.MOVE_MALICIOUS_COMPLIANCE
-            elif choice == "2": move = combat.MOVE_WEAPONIZED_APATHY
-            elif choice == "3": move = combat.MOVE_JARGON_OVERLOAD
-            elif choice == "4": move = combat.MOVE_THE_OPE
-            elif choice == "5": move = combat.MOVE_CONTEXTUAL
-            
-            if move:
-                print_separator(color=Colors.BRIGHT_BLACK)
-                # We should capture output or just let it print. Since combat.resolve_turn prints, we rely on that.
-                # Ideally we'd wrap combat.resolve_turn to be prettier, but instruction said "DO not change functionality".
-                # We will rely on terminal colors affecting those prints if we could, but we can't easily inject colors into `combat.py`
-                # without editing it. The user said "DO not change functionality... Just make it pretty."
-                # Editing `combat.py` solely for print statements is arguably "making it pretty".
-                # But let's stick to caseworker.py wrapper for now.
-                combat.resolve_turn(player, enemy, move)
-                print_separator(color=Colors.BRIGHT_BLACK)
-
-                # Check for Milverine Save if player died/stressed out in that turn
-                if not player.is_alive():
-                     if pantheon.check_milverine_intervention(player, game_state.reputation_414 if game_state else 0):
-                         # If saved, combat might continue or end?
-                         # Let's say it gives you a second wind.
-                         print(Colors.style("You get back up!", color=Colors.GREEN, styles=[Colors.BOLD]))
-            else:
-                print(Colors.RED + "You stumbled and did nothing." + Colors.RESET)
-        except Exception as e:
-            print(f"Error: {e}")
+        choice = safe_input(Colors.YELLOW + "> " + Colors.RESET)
+        moves = {
+            "1": combat.MOVE_MALICIOUS_COMPLIANCE,
+            "2": combat.MOVE_WEAPONIZED_APATHY,
+            "3": combat.MOVE_JARGON_OVERLOAD,
+            "4": combat.MOVE_THE_OPE,
+            "5": combat.MOVE_CONTEXTUAL,
+        }
+        if choice not in moves:
+            print(Colors.RED + "Choose a move from 1 to 5." + Colors.RESET)
+            continue
+        print_separator(color=Colors.BRIGHT_BLACK)
+        combat.resolve_turn(player, enemy, moves[choice])
+        print_separator(color=Colors.BRIGHT_BLACK)
+        if not player.is_alive() and pantheon.check_milverine_intervention(
+            player, game_state.reputation_414 if game_state else 0,
+        ):
+            print(Colors.style("You get back up!", color=Colors.GREEN, styles=[Colors.BOLD]))
 
     if player.is_alive():
         print_banner("Crisis Resolved.", color=Colors.GREEN)
@@ -440,14 +451,14 @@ def handle_crisis(player, client, game_state=None):
             print(Colors.BRIGHT_BLACK + gratitude.description + Colors.RESET)
         client.set_mood("Chill")
         player.update_client_relationship(client.name, trust_change=1, set_cooldown=5)
-        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
 def show_main_menu():
     """Display the main menu with save/load options."""
     clear_screen()
     print(Colors.PINK + ASCII_ART['TITLE'] + Colors.RESET)
     print_separator(color=Colors.PINK)
-    print_centered("MILWAUKEE CREAM CITY CHRONICLES", color=Colors.HOT_PINK)
+    print_centered(f"MILWAUKEE CREAM CITY CHRONICLES v{__version__}", color=Colors.HOT_PINK)
     print_centered("A Social Work Simulator", color=Colors.TEAL)
     print_separator(color=Colors.PINK)
     print()
@@ -458,7 +469,7 @@ def show_main_menu():
     print(f"  {Colors.CYAN}5.{Colors.RESET} Quit")
     print()
     
-    choice = input(Colors.PINK + "> " + Colors.RESET)
+    choice = safe_input(Colors.PINK + "> " + Colors.RESET)
     return choice
 
 def handle_load_game():
@@ -466,8 +477,8 @@ def handle_load_game():
     slots = list_save_slots()
     if not slots:
         print(Colors.RED + "No save files found." + Colors.RESET)
-        input("[Press Enter]")
-        return None, None
+        safe_input("[Press Enter]")
+        return None, None, None
     
     print("\nAvailable saves:")
     for i, slot in enumerate(slots):
@@ -475,28 +486,28 @@ def handle_load_game():
     print(f"  {Colors.CYAN}0.{Colors.RESET} Back")
     
     try:
-        choice = int(input("\nSelect save: "))
+        choice = int(safe_input("\nSelect save: "))
         if choice == 0:
-            return None, None
+            return None, None, None
         if 1 <= choice <= len(slots):
             player, game_state = load_game(slots[choice-1])
             if player and game_state:
                 print(Colors.GREEN + f"\nWelcome back, {player.name}!" + Colors.RESET)
-                time.sleep(1)
-                return player, game_state
+                pause(1)
+                return player, game_state, slots[choice-1]
     except ValueError:
         pass
     
     print(Colors.RED + "Failed to load game." + Colors.RESET)
-    input("[Press Enter]")
-    return None, None
+    safe_input("[Press Enter]")
+    return None, None, None
 
 def handle_delete_save():
     """Handle deleting a save file."""
     slots = list_save_slots()
     if not slots:
         print(Colors.RED + "No save files to delete." + Colors.RESET)
-        input("[Press Enter]")
+        safe_input("[Press Enter]")
         return
     
     print("\nDelete which save?")
@@ -505,18 +516,21 @@ def handle_delete_save():
     print(f"  {Colors.CYAN}0.{Colors.RESET} Back")
     
     try:
-        choice = int(input("\nSelect: "))
+        choice = int(safe_input("\nSelect: "))
         if choice == 0:
             return
         if 1 <= choice <= len(slots):
-            if delete_save(slots[choice-1]):
+            slot = slots[choice-1]
+            if safe_input(f"Delete '{slot}' permanently? (y/N) > ").lower() != "y":
+                print("Delete canceled.")
+            elif delete_save(slot):
                 print(Colors.GREEN + "Save deleted." + Colors.RESET)
             else:
                 print(Colors.RED + "Delete failed." + Colors.RESET)
     except ValueError:
         pass
     
-    input("[Press Enter]")
+    safe_input("[Press Enter]")
 
 def handle_view_collection():
     """Handle viewing crypto token collection."""
@@ -524,12 +538,31 @@ def handle_view_collection():
     print(Colors.PINK + ASCII_ART['TITLE'] + Colors.RESET)
     
     print("\nEnter player name to view collection:")
-    player_name = input("> ")
+    player_name = safe_input("> ")
     
     if player_name:
         token_registry.display_collection(player_name)
     
-    input("\n[Press Enter]")
+    safe_input("\n[Press Enter]")
+
+
+def save_session(player, game_state, slot, current_slot):
+    if slot != current_slot and slot in list_save_slots():
+        if safe_input(f"Overwrite '{slot}'? (y/N) > ").lower() != "y":
+            print("Save canceled.")
+            return False
+    if not save_game(player, game_state, slot):
+        return False
+    print(Colors.GREEN + f"\nGame saved to slot '{slot}'!" + Colors.RESET)
+    return True
+
+
+def finish_landmark_visit(player, game_state, landmark):
+    message = handle_food_quest_at_landmark(player, game_state, landmark)
+    if message:
+        print(Colors.TEAL + message + Colors.RESET)
+    handle_quest_actions(player, game_state, player.current_location)
+    safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
 def inventory_menu(player):
     """Enhanced inventory menu with item details and usage."""
@@ -538,7 +571,7 @@ def inventory_menu(player):
     
     if not player.inventory:
         print("Your pockets are empty. The void stares back.")
-        input("\n[Press Enter]")
+        safe_input("\n[Press Enter]")
         return
     
     print(f"\n{Colors.TEAL}You are carrying:{Colors.RESET}\n")
@@ -563,12 +596,12 @@ def inventory_menu(player):
     print(f"  {Colors.CYAN}C{Colors.RESET} Check Token")
     print(f"  {Colors.CYAN}Enter{Colors.RESET} Back")
     
-    choice = input("\n> ").strip().lower()
+    choice = safe_input("\n> ").strip().lower()
     
     if choice == 'u':
         # Use item
         try:
-            idx = int(input("Use which item number? ")) - 1
+            idx = int(safe_input("Use which item number? ")) - 1
             if 0 <= idx < len(player.inventory):
                 item = player.inventory[idx]
                 if hasattr(item, 'hp_restore') and item.hp_restore > 0:
@@ -586,12 +619,12 @@ def inventory_menu(player):
                 print("Invalid item number.")
         except ValueError:
             print("Invalid input.")
-        input("[Press Enter]")
+        safe_input("[Press Enter]")
         
     elif choice == 'd':
         # Drop item
         try:
-            idx = int(input("Drop which item number? ")) - 1
+            idx = int(safe_input("Drop which item number? ")) - 1
             if 0 <= idx < len(player.inventory):
                 item = player.inventory.pop(idx)
                 name = item.name if hasattr(item, 'name') else item
@@ -600,24 +633,24 @@ def inventory_menu(player):
                 print("Invalid item number.")
         except ValueError:
             print("Invalid input.")
-        input("[Press Enter]")
+        safe_input("[Press Enter]")
         
     elif choice == 'c':
         # Check if item has a token
         try:
-            idx = int(input("Check token for which item? ")) - 1
+            idx = int(safe_input("Check token for which item? ")) - 1
             if 0 <= idx < len(player.inventory):
                 item = player.inventory[idx]
                 name = item.name if hasattr(item, 'name') else item
                 
                 if name in token_registry.TOKEN_ITEMS:
                     tokens = token_registry.get_player_tokens(player.name)
-                    item_tokens = [t for t in tokens if t['item'] == name]
+                    item_tokens = [t for t in tokens if t.get('item') == name]
                     if item_tokens:
                         t = item_tokens[0]
-                        print(f"\n{Colors.CYAN}Token ID:{Colors.RESET} {t['token_id']}")
-                        print(f"{Colors.CYAN}Rarity:{Colors.RESET} {t['rarity']}")
-                        print(f"{Colors.CYAN}Supply:{Colors.RESET} {t['supply_info']}")
+                        print(f"\n{Colors.CYAN}Token ID:{Colors.RESET} {t.get('token_id', 'Unknown')}")
+                        print(f"{Colors.CYAN}Rarity:{Colors.RESET} {t.get('rarity', 'Unknown')}")
+                        print(f"{Colors.CYAN}Supply:{Colors.RESET} {t.get('supply_info', 'Unknown')}")
                         print(f"{Colors.CYAN}Verified:{Colors.RESET} {'✓ Valid' if verify_token(t) else '✗ Corrupted'}")
                     else:
                         print("This item type can have tokens, but you haven't earned one yet.")
@@ -627,20 +660,9 @@ def inventory_menu(player):
                 print("Invalid item number.")
         except ValueError:
             print("Invalid input.")
-        input("[Press Enter]")
+        safe_input("[Press Enter]")
 
 def main_game():
-    # Reset sourdough manager for new game
-    sourdough_manager.sourdoughs = []
-    sourdough_manager.elder_loaf = None
-    sourdough_manager.has_delivered_elder_loaf = False
-    
-    # Add Tumbleweave Slayer token to registry
-    for token_name, config in TUMBLEWEAVE_TOKEN_CONFIG.items():
-        if token_name not in token_registry.TOKEN_ITEMS:
-            token_registry.TOKEN_ITEMS[token_name] = config
-    
-    # Show main menu first
     while True:
         choice = show_main_menu()
         
@@ -648,21 +670,20 @@ def main_game():
             # New Game
             play_intro()
             print(Colors.PINK + "Enter Case Worker Name: " + Colors.RESET, end="")
-            p_name = input()
+            p_name = safe_input() or "Case Worker"
             player = Player(p_name)
-            game_state = init_game_state(player)
-            break
+            play_game(player, init_game_state(player))
             
         elif choice == "2":
             # Load Game
-            player, game_state = handle_load_game()
+            player, game_state, slot = handle_load_game()
             if player and game_state:
                 # Merge any clients added in newer versions
                 fresh = init_game_state(player)
                 for name, client in fresh.client_roster.clients.items():
                     if not game_state.client_roster.get_client(name):
                         game_state.client_roster.add_client(client)
-                break
+                play_game(player, game_state, slot)
         elif choice == "3":
             # View Collection
             handle_view_collection()
@@ -676,83 +697,83 @@ def main_game():
             print("Stay safe out there, case worker.")
             return
     
-    # Main game loop
-    turn_counter = 0
-    
+def advance_city_turn(player, game_state):
+    game_state.advance_turn()
+    player.decrement_cooldowns()
+    sourdough_manager = game_state.sourdough_manager
+    modifiers = game_state.global_economy_modifier
+    if game_state.turn_count % 5 == 0:
+        economy.update_market_vibes()
+        modifiers["Cheese_Index"] = economy.CHEESE_INDEX
+        modifiers["Pothole_Index"] = economy.POTHOLE_INDEX
+        modifiers["Gentrification_Meter"] = economy.GENTRIFICATION_METER
+    event_flavor = world_events.tick_neighborhood_events(game_state, MILWAUKEE_MAP)
+    if event_flavor:
+        print(f"\n{Colors.TEAL}[CITY EVENT]{Colors.RESET} {event_flavor}")
+        safe_input("[Press Enter]")
+    story = world_events.tick_global_story(game_state, game_state.turn_count)
+    if story:
+        print(f"\n{Colors.GOLD}[HEADLINE]{Colors.RESET} {story}")
+        if game_state.active_quest == "boat_pilgrimage":
+            print("Your boat pilgrimage quest can now witness removal at East Side.")
+        safe_input("[Press Enter]")
+
+    for event in sourdough_manager.advance_turn():
+        print(f"\n{Colors.MAGENTA}[SOURDOUGH EVENT]{Colors.RESET}")
+        print(event)
+        safe_input("[Press Enter]")
+
+    hunger_event = sourdough_manager.consume_food_for_homunculus(player.inventory)
+    if hunger_event:
+        print(f"\n{Colors.RED}[HOMUNCULUS]{Colors.RESET} {hunger_event}")
+        if "finds no food" in hunger_event:
+            player.stress += 10
+        safe_input("[Press Enter]")
+
+    location = MILWAUKEE_MAP.get(player.current_location, {})
+    slide_dest = sourdough_manager.get_puddle_slide_destination(
+        player.current_location, location.get("neighbors", []),
+    )
+    if slide_dest:
+        print(f"\n{Colors.CYAN}[PUDDLE SLIDE]{Colors.RESET} Your sourdough slides away to {slide_dest}!")
+        player.current_location = slide_dest
+        safe_input("[Press Enter]")
+
+    crisis_chance = max(0.08, 0.2 - game_state.reputation_414 * 0.004)
+    for client in game_state.client_roster.clients.values():
+        if client.mood == "Chill" and player.get_client_cooldown(client.name) == 0:
+            if random.random() < crisis_chance:
+                client.set_mood("Crisis")
+
+    if player.current_location == "The Center" and player.tallboy_state:
+        if player.tallboy_state.get("phase") in ("FRESH", "SIPPING", "BUZZED"):
+            print(Colors.RED + "\n[THE CENTER] Supervisor spots the paper bag. Written up. Stress +10." + Colors.RESET)
+            player.stress += 10
+
+
+def play_game(player, game_state, current_slot=None):
+    sourdough_manager = game_state.sourdough_manager
+    modifiers = game_state.global_economy_modifier
+    advance = current_slot is None
+
     while True:
+        if advance and player.is_alive():
+            advance_city_turn(player, game_state)
+        advance = True
         if not player.is_alive():
             if pantheon.check_milverine_intervention(player, game_state.reputation_414):
                 # Milverine saved us!
                 print(Colors.style("\n*** THE MILVERINE SAVED YOU! ***", color=Colors.CYAN, styles=[Colors.BOLD]))
-                input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
             else:
                 # Actually dead
                 clear_screen()
                 print(Colors.RED + ASCII_ART['GAME_OVER'] + Colors.RESET)
-                break
-
-        # Update World State
-        game_state.advance_turn()
-        player.decrement_cooldowns()
-
-        # Morning vibes (every 5 turns) + neighborhood events
-        if game_state.turn_count % 5 == 0:
-            economy.update_market_vibes()
-            game_state.global_economy_modifier["Cheese_Index"] = economy.CHEESE_INDEX
-            game_state.global_economy_modifier["Pothole_Index"] = economy.POTHOLE_INDEX
-            game_state.global_economy_modifier["Gentrification_Meter"] = economy.GENTRIFICATION_METER
-        event_flavor = world_events.tick_neighborhood_events(game_state, MILWAUKEE_MAP)
-        if event_flavor:
-            print(f"\n{Colors.TEAL}[CITY EVENT]{Colors.RESET} {event_flavor}")
-            input("[Press Enter]")
-        story = world_events.tick_global_story(game_state, game_state.turn_count)
-        if story:
-            print(f"\n{Colors.GOLD}[HEADLINE]{Colors.RESET} {story}")
-            if game_state.active_quest == "boat_pilgrimage":
-                print("Your boat pilgrimage quest can now witness removal at East Side.")
-            input("[Press Enter]")
-
-        # Process Sourdough companions
-        sourdough_events = sourdough_manager.advance_turn()
-        for event in sourdough_events:
-            print(f"\n{Colors.MAGENTA}[SOURDOUGH EVENT]{Colors.RESET}")
-            print(event)
-            input("[Press Enter]")
-        
-        # Check for Homunculus hunger
-        hunger_event = sourdough_manager.consume_food_for_homunculus(player.inventory)
-        if hunger_event:
-            print(f"\n{Colors.RED}[HOMUNCULUS]{Colors.RESET} {hunger_event}")
-            if "finds no food" in hunger_event:
-                player.stress += 10
-            input("[Press Enter]")
-        
-        # Check for Puddle slide
-        curr_loc_data = MILWAUKEE_MAP.get(player.current_location)
-        if curr_loc_data:
-            slide_dest = sourdough_manager.get_puddle_slide_destination(
-                player.current_location, 
-                curr_loc_data.get('neighbors', [])
-            )
-            if slide_dest:
-                print(f"\n{Colors.CYAN}[PUDDLE SLIDE]{Colors.RESET} Your sourdough slides away to {slide_dest}!")
-                player.current_location = slide_dest
-                input("[Press Enter]")
-
-        # Check Client Random Crisis (reputation lowers chaos)
-        crisis_chance = max(0.08, 0.2 - game_state.reputation_414 * 0.004)
-        for client in game_state.client_roster.clients.values():
-            if client.mood == "Chill" and player.get_client_cooldown(client.name) == 0:
-                if random.random() < crisis_chance:
-                    client.set_mood("Crisis")
-
-        if curr_loc_name == "The Center" and player.tallboy_state:
-            phase = player.tallboy_state.get("phase", "")
-            if phase in ("FRESH", "SIPPING", "BUZZED"):
-                print(Colors.RED + "\n[THE CENTER] Supervisor spots the paper bag. Written up. Stress +10." + Colors.RESET)
-                player.stress += 10
+                safe_input("[Press Enter to return to the main menu]")
+                return
 
         curr_loc_name = player.current_location
+
         curr_loc_data = MILWAUKEE_MAP.get(curr_loc_name)
 
         if not curr_loc_data:
@@ -815,8 +836,8 @@ def main_game():
         print(f" {Colors.CYAN}6.{Colors.RESET} Inventory")
         print(f" {Colors.CYAN}L.{Colors.RESET} Milwaukee Lore Snippet")
         print(f" {Colors.CYAN}R.{Colors.RESET} Reputation Perks")
-        if not game_state.active_quest:
-            print(f" {Colors.CYAN}Q.{Colors.RESET} Accept Side Quest")
+        quest_action = "View or abandon Side Quest" if game_state.active_quest else "Accept Side Quest"
+        print(f" {Colors.CYAN}Q.{Colors.RESET} {quest_action}")
         if player.tallboy_state and player.tallboy_state.get("phase") == "FRESH":
             print(f" {Colors.CYAN}O.{Colors.RESET} Open Tallboy Bag (start the Curve)")
         if player.held_item and (player.tallboy_state or {}).get("phase") == "EMPTY":
@@ -841,13 +862,13 @@ def main_game():
         print(f" {Colors.CYAN}0.{Colors.RESET} Quit to Main Menu")
 
         print("")
-        choice = input(Colors.PINK + "> " + Colors.RESET)
+        choice = safe_input(Colors.PINK + "> " + Colors.RESET)
         
         if choice == "1":
             # Check for Tumbleweave encounter first (rare but deadly)
             if check_tumbleweave_encounter(player):
                 # Tumbleweave battle happened
-                input("[Press Enter]")
+                safe_input("[Press Enter]")
                 continue  # Skip normal encounter
             
             roll = random.randint(1, 100)
@@ -885,7 +906,7 @@ def main_game():
                 if extra:
                     print(Colors.BRIGHT_BLACK + extra + Colors.RESET)
                 if enc["key"] == "Found Cheese Curd":
-                    if input("Eat the curd? (y/n) > ").lower() == "y":
+                    if safe_input("Eat the curd? (y/n) > ").lower() == "y":
                         player.heal(5)
                         player.stress += 5
                         print("You ate it. No regrets. (Wisconsin law.)")
@@ -915,16 +936,15 @@ def main_game():
                     player.hp = max(1, player.hp + mods["hp_mod"])
             print_tallboy_lines(world_events.advance_tallboy(player, blocks=1, location=curr_loc_name))
 
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice == "2":
             dests = curr_loc_data['neighbors']
             print(Colors.PINK + "DESTINATIONS:" + Colors.RESET)
             for i, d in enumerate(dests): print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {d}")
             try: 
-                c_input = input(Colors.PINK + "Destination > " + Colors.RESET)
-                c = int(c_input) - 1
-                if 0 <= c < len(dests):
+                c = menu_index(Colors.PINK + "Destination (0 back) > " + Colors.RESET, len(dests))
+                if c is not None:
                     target = dests[c]
                     print(Colors.PINK + "CHOOSE TRANSPORT:" + Colors.RESET)
                     modes = list(TravelCost.MODES.keys())
@@ -932,23 +952,25 @@ def main_game():
                         cost_info = TravelCost.MODES[m]
                         print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {m} ({Colors.YELLOW}${cost_info['cost']}{Colors.RESET}) - {cost_info['description']}")
 
-                    m_idx = int(input(Colors.PINK + "Transport > " + Colors.RESET)) - 1
+                    m_idx = menu_index(Colors.PINK + "Transport (0 back) > " + Colors.RESET, len(modes))
+                    if m_idx is None:
+                        continue
                     mode_name = modes[m_idx]
                     mode_data = TravelCost.MODES[mode_name]
 
                     if mode_data.get("downtown_only") and curr_loc_name not in ("Downtown", "Third Ward", "Harbor District", "Near West Side"):
                         print(Colors.RED + "Streetcar only runs downtown-adjacent. Pick another ride." + Colors.RESET)
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                         continue
 
                     travel_cost = mode_data['cost']
                     if curr_loc_name in GENTRIFIED_NEIGHBORHOODS or target in GENTRIFIED_NEIGHBORHOODS:
-                        travel_cost = round(travel_cost * economy.GENTRIFICATION_METER, 2)
+                        travel_cost = round(travel_cost * modifiers["Gentrification_Meter"], 2)
                     event_mods = world_events.get_active_event_modifiers(game_state, curr_loc_name)
                     travel_cost = round(travel_cost * event_mods.get("travel_discount", 1.0), 2)
 
                     # Logic
-                    if player.money < travel_cost:
+                    if travel_cost > 0 and player.money < travel_cost:
                         print(Colors.RED + "Not enough money." + Colors.RESET)
                     else:
                         player.modify_money(-travel_cost)
@@ -958,7 +980,7 @@ def main_game():
                         else:
                             stress_add = random.randint(mode_data['stress_min'], mode_data['stress_max'])
 
-                        if economy.POTHOLE_INDEX > 1.5 and mode_name in ["Bus", "Uber", "Hooptie"]:
+                        if modifiers["Pothole_Index"] > 1.5 and mode_name in ["Bus", "Uber", "Hooptie"]:
                              print(Colors.RED + "The potholes are terrible today. +2 Stress." + Colors.RESET)
                              stress_add += 2
 
@@ -974,18 +996,16 @@ def main_game():
                         print_tallboy_lines(world_events.advance_tallboy(player, blocks=2, location=target))
                         handle_quest_actions(player, game_state, target)
             except ValueError:
-                print("Invalid input. Please enter a number.")
-            except Exception as e:
-                print(f"An error occurred during travel: {e}")
+                print("Invalid travel selection.")
 
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice == "3":
             # Landmarks
             lm = curr_loc_data.get('landmark')
             if not lm:
                 print("No major landmark here.")
-                input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
             else:
                 # Handle multiple landmarks (list) vs single (string)
                 if isinstance(lm, list):
@@ -993,16 +1013,13 @@ def main_game():
                     for i, name in enumerate(lm):
                         print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {name}")
                     try:
-                        sel = int(input(Colors.PINK + "Visit > " + Colors.RESET)) - 1
-                        if 0 <= sel < len(lm):
-                            lm = lm[sel]
-                        else:
-                            print("Invalid selection.")
-                            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        sel = menu_index(Colors.PINK + "Visit (0 back) > " + Colors.RESET, len(lm))
+                        if sel is None:
                             continue
+                        lm = lm[sel]
                     except ValueError:
                         print("Invalid input.")
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                         continue
                 
                 print_banner(lm, color=Colors.TEAL)
@@ -1022,9 +1039,12 @@ def main_game():
                 # Check for menu
                 if lm == "El Trucko":
                      el_trucko.update_hype()
-                     menu_items = el_trucko.display_menu()
+                     local_discount = 0.9 if game_state.reputation_414 >= 10 else 1.0
+                     menu_items = el_trucko.display_menu(discount=local_discount)
                      try:
-                         sel = int(input(Colors.PINK + "Order > " + Colors.RESET))-1
+                         sel = menu_index(Colors.PINK + "Order (0 back) > " + Colors.RESET, len(menu_items))
+                         if sel is None:
+                             continue
                          name, price = menu_items[sel]
                          if player.money >= price:
                              player.modify_money(-price)
@@ -1032,14 +1052,17 @@ def main_game():
                              player.relax(5)
                              print(Colors.GREEN + f"You ate {name}." + Colors.RESET)
                          else: print(Colors.RED + "Too expensive." + Colors.RESET)
-                     except: pass
+                     except ValueError:
+                         print("Invalid order.")
+                     safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                     continue
 
                 elif lm == "The Rave":
                     print(Colors.MAGENTA + "THE RAVE / EAGLES CLUB — Million Dollar Ballroom energy." + Colors.RESET)
                     print(f" {Colors.CYAN}M{Colors.RESET} Main floor menu (tickets, water, merch)")
                     print(f" {Colors.CYAN}P{Colors.RESET} Descend to the Haunted Pool (basement)")
                     print(f" {Colors.CYAN}Enter{Colors.RESET} Back")
-                    rave_choice = input(Colors.PINK + "> " + Colors.RESET).strip().lower()
+                    rave_choice = safe_input(Colors.PINK + "> " + Colors.RESET).strip().lower()
                     if rave_choice == "p":
                         print_banner("THE HAUNTED POOL", color=Colors.MAGENTA)
                         outcome = world_events.run_rave_pool_haunting(player, game_state)
@@ -1066,13 +1089,13 @@ def main_game():
                                 done, msg = world_events.advance_quest(game_state, "tyler_rave_rescue", "search_pool")
                                 print(msg)
                         handle_quest_actions(player, game_state, curr_loc_name)
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                         continue
                     elif rave_choice != "m":
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                         continue
 
-                if lm in landmark_menus:
+                if lm in landmark_menus and not (lm == "Deep Thought" and game_state.flags.get("boat_removed")):
                     menu = landmark_menus[lm]
                     print(Colors.PINK + "--- MENU ---" + Colors.RESET)
                     
@@ -1091,10 +1114,10 @@ def main_game():
                         price = v[0]
                         # Gentrification Meter affects Coffee
                         if "Coffee" in k:
-                            price = round(price * economy.GENTRIFICATION_METER, 2)
+                            price = round(price * modifiers["Gentrification_Meter"], 2)
                         # Cheese Index affects any food with "Cheese", "Curd", "Pizza", "Burger"
                         elif any(x in k for x in ["Cheese", "Curd", "Pizza", "Burger"]):
-                            price = round(price * economy.CHEESE_INDEX, 2)
+                            price = round(price * modifiers["Cheese_Index"], 2)
                         
                         # Special marker for Fish Fry
                         item_label = k
@@ -1104,18 +1127,25 @@ def main_game():
                         print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {item_label} ({Colors.YELLOW}${price:.2f}{Colors.RESET})")
                     
                     try:
-                        sel = int(input(Colors.PINK + "Order > " + Colors.RESET))-1
+                        sel = menu_index(Colors.PINK + "Order (0 back) > " + Colors.RESET, len(items))
+                        if sel is None:
+                            finish_landmark_visit(player, game_state, lm)
+                            continue
                         name, vals = items[sel]
                         price = vals[0]
                         # Re-calc price for transaction
                         if "Coffee" in name:
-                            price = round(price * economy.GENTRIFICATION_METER, 2)
+                            price = round(price * modifiers["Gentrification_Meter"], 2)
                         elif any(x in name for x in ["Cheese", "Curd", "Pizza", "Burger"]):
-                            price = round(price * economy.CHEESE_INDEX, 2)
+                            price = round(price * modifiers["Cheese_Index"], 2)
 
-                        if player.money >= price:
+                        skip_consume = name == "Tall Boy" and lm == "Stop-N-Rob" and player.held_item
+                        if price > 0 and player.money < price:
+                            print(Colors.RED + "Card Declined." + Colors.RESET)
+                        elif skip_consume and not world_events.buy_second_tallboy(player):
+                            print("Finish this tallboy arc first, or crash through it.")
+                        else:
                             player.modify_money(-price)
-                            skip_consume = name == "Tall Boy" and lm == "Stop-N-Rob" and player.held_item
                             if not skip_consume:
                                 player.heal(vals[1])
                                 player.relax(vals[2])
@@ -1162,11 +1192,8 @@ def main_game():
                                     player.add_item(cert_item)
                             
                             if name == "Tall Boy" and lm == "Stop-N-Rob":
-                                if player.held_item and player.tallboy_state:
-                                    if world_events.buy_second_tallboy(player):
-                                        print(Colors.YELLOW + "Second tallboy acquired. The Curve extends." + Colors.RESET)
-                                    else:
-                                        print("Finish this tallboy arc first, or crash through it.")
+                                if skip_consume:
+                                    print(Colors.YELLOW + "Second tallboy acquired. The Curve extends." + Colors.RESET)
                                 else:
                                     player.held_item = "Tall Boy"
                                     player.tallboy_state = {"phase": "FRESH", "blocks": 0, "people": 0}
@@ -1182,19 +1209,10 @@ def main_game():
                             )
                             if fq_msg:
                                 print(Colors.TEAL + fq_msg + Colors.RESET)
-                        else: print(Colors.RED + "Card Declined." + Colors.RESET)
                     except ValueError:
                          print("Invalid order.")
-                    except IndexError:
-                         print("Item not found.")
 
-                fq_visit = handle_food_quest_at_landmark(
-                    player, game_state, lm, item_ordered=""
-                )
-                if fq_visit:
-                    print(Colors.TEAL + fq_visit + Colors.RESET)
-                handle_quest_actions(player, game_state, curr_loc_name)
-                input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                finish_landmark_visit(player, game_state, lm)
 
         elif choice == "4":
             # Visit Client
@@ -1204,22 +1222,23 @@ def main_game():
 
             if not clients_here:
                 print("No clients live here.")
-                input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
             else:
                 if len(clients_here) > 1:
                     for i, c in enumerate(clients_here):
                         print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {c.name} ({c.mood})")
                     try:
-                        ci = int(input("Which client? > ")) - 1
+                        ci = menu_index("Which client? (0 back) > ", len(clients_here))
+                        if ci is None:
+                            continue
                         client = clients_here[ci]
-                    except (ValueError, IndexError):
+                    except ValueError:
                         print("Invalid.")
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                         continue
                 else:
                     client = clients_here[0]
                 print(f"Visiting {client.name}...")
-                advance_tallboy(player, blocks=0, talked=True)
                 if client.name == "Mrs. Higgins" and player.tallboy_state and player.tallboy_state.get("phase") == "FRESH":
                     print(Colors.RED + "Mrs. Higgins: 'Young person. What's in that bag? Open it.'" + Colors.RESET)
                     msg = world_events.open_tallboy_bag(player)
@@ -1231,11 +1250,13 @@ def main_game():
                 if react:
                     print(Colors.CYAN + react + Colors.RESET)
 
+                print_tallboy_lines(world_events.advance_tallboy(player, blocks=0, talked=True, location=curr_loc_name))
+
                 # Cooldown check
                 cd = player.get_client_cooldown(client.name)
                 if cd > 0:
                     print(f"{client.name} is tired of you. Come back in {cd} turns.")
-                    input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                    safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
                 else:
                     # Get Scenario Text
                     scenarios = get_client_scenarios(client.name, client.mood)
@@ -1248,7 +1269,7 @@ def main_game():
                         print_banner("!!! THEY NEED HELP !!!", color=Colors.RED)
                         print(Colors.CYAN + "1. Intervene" + Colors.WHITE + " (Start Crisis Mode)")
                         print(Colors.CYAN + "2. Walk away" + Colors.WHITE + " (Stress +10)")
-                        if input(Colors.PINK + "> " + Colors.RESET) == "1":
+                        if safe_input(Colors.PINK + "> " + Colors.RESET) == "1":
                             handle_crisis(player, client, game_state)
                         else:
                             player.stress += 10
@@ -1273,7 +1294,7 @@ def main_game():
                             if sourdough_manager.elder_loaf:
                                 print(Colors.RED + "3. Deliver the Elder Loaf (END THE CURSE)" + Colors.RESET)
                         
-                        visit_choice = input(Colors.PINK + "> " + Colors.RESET)
+                        visit_choice = safe_input(Colors.PINK + "> " + Colors.RESET)
                         
                         if visit_choice == "1":
                             player.relax(10)
@@ -1299,7 +1320,7 @@ def main_game():
                                 print("Liam reaches into his fridge and pulls out a jar.")
                                 print("'This is my grandmother's starter. It's... evolved.'")
                                 print("'It needs care. Or neglect. It seems to like both.'")
-                                starter = acquire_starter(player.name)
+                                starter = acquire_starter(player.name, sourdough_manager)
                                 print(f"\nYou received: {starter.name}")
                                 print(f"Current Form: {starter.form}")
                                 print(f"{Colors.BRIGHT_BLACK}Check status with 'S' key{Colors.RESET}")
@@ -1322,8 +1343,7 @@ def main_game():
                             print("Your new starter bubbles happily in your bag.")
                             player.exp += 100
                         
-                        print_tallboy_lines(world_events.advance_tallboy(player, blocks=0, talked=True, location=curr_loc_name))
-                        input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+                        safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice == "5":
             clear_screen()
@@ -1341,7 +1361,7 @@ def main_game():
                 print(f"{c.name:<15} | {loc:<15} | {status_color}{status:<10}{Colors.RESET} | T:{trust:<2} {note}")
             print_separator(width=60, color=Colors.PINK)
             print(f"Billable Hours Pending: {Colors.YELLOW}{player.billable_hours}{Colors.RESET}")
-            input(Colors.BRIGHT_BLACK + "\n[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "\n[Press Enter]" + Colors.RESET)
 
         elif choice == "6":
             inventory_menu(player)
@@ -1365,18 +1385,17 @@ def main_game():
                             mint_collectible(player, "Survived Winter", "You worked through the season.", stress=20)
             else:
                 print("You have no hours to bill. Get back to work.")
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice == "8" and player.has_item("Ancient Coffee") and player.has_item("Forbidden Form 1040-X") and curr_loc_name == "Downtown":
              print(Colors.MAGENTA + ASCII_ART['KENNEDY'] + Colors.RESET)
-             pantheon.summon_kennedy(player)
-             # Mint token for Kennedy blessing
-             token = token_registry.mint_token("Administrative Override", player.name)
-             if token:
-                 print(f"\n{Colors.CYAN}*** CRYPTO TOKEN MINTED ***{Colors.RESET}")
-                 print(f"Token ID: {token['token_id']}")
-                 print(f"You now have a cryptographically verified blessing from Kennedy!")
-             input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+             if pantheon.summon_kennedy(player):
+                 token = token_registry.mint_token("Administrative Override", player.name)
+                 if token:
+                     print(f"\n{Colors.CYAN}*** CRYPTO TOKEN MINTED ***{Colors.RESET}")
+                     print(f"Token ID: {token['token_id']}")
+                     print(f"You now have a cryptographically verified blessing from Kennedy!")
+             safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
         
         elif choice.lower() == "s":
             # Sourdough status
@@ -1391,29 +1410,41 @@ def main_game():
                     print(date_event)
                     player.relax(20)
             
-            input("\n[Press Enter]")
+            safe_input("\n[Press Enter]")
              
         elif choice.lower() == "l":
             print(Colors.TEAL + random.choice(MILWAUKEE_LORE_SNIPPETS) + Colors.RESET)
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
-        elif choice.lower() == "q" and not game_state.active_quest:
-            print(Colors.PINK + "AVAILABLE SIDE QUESTS:" + Colors.RESET)
-            quests = list(world_events.SIDE_QUESTS.items())
-            for i, (qid, q) in enumerate(quests):
-                print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {q['title']} (starts near {q['neighborhood']})")
-            try:
-                qi = int(input("Accept which? (0 cancel) > ")) - 1
-                if qi >= 0:
-                    qid = quests[qi][0]
-                    title = start_side_quest(game_state, qid)
-                    if title:
+        elif choice.lower() == "q":
+            active = game_state.active_quest
+            if active:
+                quest = world_events.SIDE_QUESTS.get(active)
+                if quest:
+                    print(f"{quest['title']} — starts near {quest['neighborhood']}")
+                if active in FOOD_QUESTS:
+                    print_quest_intro(active)
+                if safe_input("Abandon this quest and discard its progress? (y/N) > ").lower() == "y":
+                    game_state.quest_progress.pop(active, None)
+                    game_state.active_quest = None
+                    print("Quest abandoned.")
+            else:
+                print(Colors.PINK + "AVAILABLE SIDE QUESTS:" + Colors.RESET)
+                quests = list(world_events.SIDE_QUESTS.items())
+                for i, (_, quest) in enumerate(quests):
+                    print(f" {Colors.CYAN}{i+1}.{Colors.RESET} {quest['title']} (starts near {quest['neighborhood']})")
+                try:
+                    qi = menu_index("Accept which? (0 cancel) > ", len(quests))
+                except ValueError:
+                    print("Invalid quest selection.")
+                else:
+                    if qi is not None:
+                        qid = quests[qi][0]
+                        title = start_side_quest(game_state, qid)
                         print(Colors.GREEN + f"Quest started: {title}" + Colors.RESET)
                         if qid in FOOD_QUESTS:
                             print_quest_intro(qid)
-            except ValueError:
-                pass
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice.lower() == "o":
             msg = world_events.open_tallboy_bag(player)
@@ -1421,13 +1452,15 @@ def main_game():
                 print(Colors.YELLOW + msg + Colors.RESET)
             else:
                 print("Bag is already open or you don't have one.")
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice.lower() == "t":
             print("1. Recycle  2. Pour one out for the homies")
-            sub = input("> ").strip()
-            ok, msg = world_events.dispose_tallboy(player, pour_out=(sub == "2"))
-            print((Colors.GREEN if ok else Colors.RED) + msg + Colors.RESET)
+            sub = safe_input("> ").strip()
+            if sub in ("1", "2"):
+                ok, msg = world_events.dispose_tallboy(player, pour_out=(sub == "2"))
+                print((Colors.GREEN if ok else Colors.RED) + msg + Colors.RESET)
+                safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice.lower() == "b":
             if curr_loc_name == "Polonia":
@@ -1441,39 +1474,57 @@ def main_game():
                         print("Need cash, existing tallboy arc, and PEAK/CRASH phase.")
             else:
                 print("Second tallboy only at Stop-N-Rob (Polonia).")
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice.lower() == "r":
             print(Colors.PINK + "414 REPUTATION PERKS:" + Colors.RESET)
             for threshold, desc in sorted(world_events.REPUTATION_PERKS.items()):
                 mark = Colors.GREEN + "✓" if game_state.reputation_414 >= threshold else Colors.BRIGHT_BLACK + " "
                 print(f" {mark} {threshold}+: {desc}{Colors.RESET}")
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
 
         elif choice == "9":
-            # Save game
-            print("\nSave to which slot? (press Enter for 'default')")
-            slot = input("> ").strip()
-            if not slot:
-                slot = "default"
-            if save_game(player, game_state, slot):
-                print(Colors.GREEN + f"\nGame saved to slot '{slot}'!" + Colors.RESET)
-            else:
-                print(Colors.RED + "\nSave failed!" + Colors.RESET)
-            input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            default_slot = current_slot or "default"
+            print(f"\nSave to which slot? (press Enter for '{default_slot}')")
+            slot = safe_input("> ") or default_slot
+            if save_session(player, game_state, slot, current_slot):
+                current_slot = slot
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            advance = False
             
         elif choice == "0":
-            # Quit to main menu
-            print("\nSave before quitting? (y/n)")
-            if input("> ").lower() == 'y':
-                if save_game(player, game_state, "default"):
-                    print(Colors.GREEN + "Game saved." + Colors.RESET)
+            answer = safe_input("\nSave before quitting? (y save / n discard / Enter cancel) > ").lower()
+            if answer == "y":
+                if not save_session(player, game_state, current_slot or "default", current_slot):
+                    safe_input(Colors.BRIGHT_BLACK + "[Press Enter to continue playing]" + Colors.RESET)
+                    advance = False
+                    continue
+            elif answer != "n":
+                advance = False
+                continue
             print("Returning to main menu...")
-            time.sleep(1)
-            return main_game()  # Restart main menu
-        
-        # End of main loop iteration
-        turn_counter += 1
+            pause(1)
+            return
+        else:
+            print("Choose one of the displayed actions.")
+            safe_input(Colors.BRIGHT_BLACK + "[Press Enter]" + Colors.RESET)
+            advance = False
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Milwaukee Cream City Chronicles — a satirical terminal RPG.")
+    parser.add_argument("--version", action="version", version=f"Milwaukee Cream City Chronicles {__version__}")
+    parser.add_argument("--fast", action="store_true", help="Disable animation delays and screen clearing.")
+    args = parser.parse_args(argv)
+    graphics.fast_mode = args.fast
+    try:
+        main_game()
+    except EOFError:
+        print("\nInput closed. Unsaved progress was not written.")
+    except KeyboardInterrupt:
+        print("\nGame interrupted. Unsaved progress was not written.")
+        return 130
+    return 0
 
 if __name__ == "__main__":
-    main_game()
+    raise SystemExit(main())
