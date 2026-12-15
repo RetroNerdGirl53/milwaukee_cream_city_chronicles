@@ -2,6 +2,31 @@ import sys
 import time
 import os
 
+
+fast_mode = False
+
+
+def safe_input(prompt=""):
+    """Keep blank input distinct from a closed terminal."""
+    return input(prompt).strip()
+
+
+def pause(seconds):
+    if not fast_mode and sys.stdout.isatty():
+        time.sleep(seconds)
+
+
+def menu_index(prompt, size):
+    """Read a one-based menu choice; blank and zero cancel."""
+    answer = safe_input(prompt)
+    if answer in ("", "0"):
+        return None
+    index = int(answer) - 1
+    if not 0 <= index < size:
+        raise ValueError("Invalid menu choice.")
+    return index
+
+
 class Colors:
     """
     ANSI Color codes for a Colorful and Feminine palette.
@@ -42,19 +67,26 @@ class Colors:
     LAVENDER = MAGENTA
 
     @staticmethod
-    def style(text, color=RESET, styles=[]):
+    def style(text, color=RESET, styles=None):
         """Applies color and styles to text."""
+        if styles is None:
+            styles = []
         style_codes = "".join(styles)
         return f"{color}{style_codes}{text}{Colors.RESET}"
 
 def clear_screen():
     """Clears the console screen."""
-    os.system('cls' if os.name == 'nt' else 'clear')
+    if not fast_mode and sys.stdout.isatty() and os.environ.get("TERM") not in (None, "", "dumb"):
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
 
 def typewriter_print(text, speed=0.03, color=Colors.RESET, end="\n"):
     """
     Prints text one character at a time.
     """
+    if fast_mode or not sys.stdout.isatty():
+        print(f"{color}{text}{Colors.RESET}", end=end)
+        return
     sys.stdout.write(color)
     for char in text:
         sys.stdout.write(char)

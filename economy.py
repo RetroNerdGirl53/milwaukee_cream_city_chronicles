@@ -65,9 +65,9 @@ class FoodTruck:
             adjusted_menu[item] = adjusted_price
         return adjusted_menu
 
-    def display_menu(self):
+    def display_menu(self, *, discount=1.0):
         print(f"\n--- {self.name} (Hype Level: {self.hype}x) ---")
-        menu = self.get_menu()
+        menu = {item: round(price * discount, 2) for item, price in self.get_menu().items()}
         for i, (item, price) in enumerate(menu.items()):
             print(f"{i+1}. {item} - ${price}")
         return list(menu.items())
